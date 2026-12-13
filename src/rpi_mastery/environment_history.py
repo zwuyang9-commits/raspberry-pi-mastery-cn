@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .environment_trend import Trend
 from .sensors import Reading
 
 HEADER = ["timestamp_utc", "temperature_c", "humidity_pct"]
@@ -85,6 +86,7 @@ class Statistics:
 @dataclass
 class History:
     options: HistoryOptions
+    trend: Trend | None = None
     rows: int = 0
     outside_window: int = 0
     first: datetime | None = None
@@ -124,6 +126,7 @@ class History:
         except ValueError:
             self.reject(line, "reading")
             return
+        gap = False
         if self.last is not None:
             if stamp <= self.last:
                 self.reject(line, "duplicate" if stamp == self.last else "out_of_order")
@@ -131,6 +134,7 @@ class History:
             seconds = (stamp - self.last).total_seconds()
             self.intervals.add(seconds)
             if self.options.gap_seconds is not None and seconds > self.options.gap_seconds:
+                gap = True
                 self.gaps += 1
                 if self.longest_gap is None or seconds > self.longest_gap["seconds"]:
                     self.longest_gap = {
@@ -138,6 +142,8 @@ class History:
                         "end": stamp.isoformat(),
                         "seconds": seconds,
                     }
+        if self.trend is not None:
+            self.trend.append(stamp, reading, gap)
         self.first = self.first or stamp
         self.last = stamp
         self.temperature.add(reading.temperature_c)
@@ -162,8 +168,12 @@ class History:
         }
 
 
-def analyze_history(path: Path, options: HistoryOptions | None = None) -> dict:
-    history = History(options or HistoryOptions())
+def analyze_history(
+    path: Path, options: HistoryOptions | None = None, *, trend: Trend | None = None
+) -> dict:
+    if trend is not None and trend.buckets:
+        raise ValueError("supply an empty trend for each analysis")
+    history = History(options or HistoryOptions(), trend=trend)
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, strict=True)
         try:
