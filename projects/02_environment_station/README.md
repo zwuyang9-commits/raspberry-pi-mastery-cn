@@ -95,3 +95,14 @@ python projects/02_environment_station/main.py \
 变化限制从第二个有效读数开始计算。应根据采样间隔和真实环境设定，不要照搬示例数值。
 > 已经过树莓派 5 软件测试（2026-09-03，代码版本 `36b7614`）。模拟采集、CSV 追加和传感器逻辑测试通过；未验证真实 DHT22/BME280。
 > 详见[实机验证范围与记录](../../docs/real-device-validation.md)。
+
+## 查看历史趋势
+
+采集结束后，可以用[项目 11](../11_environment_history/README.md)只读检查 CSV，
+按时间筛选、统计间断并生成无需联网的 HTML 图表。
+
+```bash
+python projects/11_environment_history/main.py data/environment.csv --gap-seconds 90
+```
+
+请把 90 秒调整为适合你的采样间隔的阈值。
