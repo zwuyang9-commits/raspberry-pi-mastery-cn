@@ -75,10 +75,12 @@ def live_log(path: Path):
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         with path.open("rb") as reader:
             while True:
+                # Only trust EOF if the writer had already finished before this read.
+                finished = done.is_set()
                 chunk = reader.read(8192)
                 if chunk:
                     print(decoder.decode(chunk), end="", flush=True)
-                elif done.is_set():
+                elif finished:
                     print(decoder.decode(b"", final=True), end="", flush=True)
                     return
                 else:
@@ -91,6 +93,16 @@ def live_log(path: Path):
     finally:
         done.set()
         worker.join()
+
+
+def _write_summary(output: Path, summary: dict) -> None:
+    """Publish a complete snapshot while keeping the previous one readable."""
+    pending = output / ".summary.json.tmp"
+    try:
+        pending.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        pending.replace(output / "summary.json")
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def run_demos(output: Path, timeout: float = 30, steps: list[str] | None = None) -> dict:
@@ -112,7 +124,7 @@ def run_demos(output: Path, timeout: float = 30, steps: list[str] | None = None)
         "planned_steps": [name for name, _ in commands],
         "steps": results,
     }
-    (output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    _write_summary(output, summary)
     for name, arguments in commands:
         print(f"\n>>> RUNNING {name} (simulated hardware)", flush=True)
         started = time.monotonic()
@@ -144,10 +156,10 @@ def run_demos(output: Path, timeout: float = 30, steps: list[str] | None = None)
             "log": log.name,
         }
         results.append(entry)
-        (output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        _write_summary(output, summary)
         print(f"<<< {name}: {status.upper()}", flush=True)
     summary.update(complete=True, ok=all(step["status"] == "passed" for step in results))
-    (output / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    _write_summary(output, summary)
     return summary
 
 
