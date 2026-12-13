@@ -15,9 +15,11 @@ class DemoOutputTests(unittest.TestCase):
             output = Path(directory)
             previous = {"complete": False, "steps": [{"name": "energy-plan"}]}
             _write_summary(output, previous)
-            with patch.object(Path, "replace", side_effect=KeyboardInterrupt):
-                with self.assertRaises(KeyboardInterrupt):
-                    _write_summary(output, {"complete": True})
+            with (
+                patch.object(Path, "replace", side_effect=KeyboardInterrupt),
+                self.assertRaises(KeyboardInterrupt),
+            ):
+                _write_summary(output, {"complete": True})
             snapshot = output / "summary.json"
             self.assertEqual(json.loads(snapshot.read_text(encoding="utf-8")), previous)
             self.assertEqual(list(output.iterdir()), [snapshot])
@@ -39,11 +41,13 @@ class DemoOutputTests(unittest.TestCase):
 
         reader.read = read
         captured = io.StringIO()
-        with patch.object(Path, "open", return_value=reader), redirect_stdout(captured):
-            target = "scripts.run_safe_demos.threading.Thread.join"
-            with patch(target, new=join_after_release(released)):
-                with live_log(Path("demo.log")):
-                    self.assertTrue(started.wait(3))
+        with (
+            patch.object(Path, "open", return_value=reader),
+            redirect_stdout(captured),
+            patch("scripts.run_safe_demos.threading.Thread.join", new=join_after_release(released)),
+            live_log(Path("demo.log")),
+        ):
+            self.assertTrue(started.wait(3))
         self.assertEqual(captured.getvalue(), "完成\n")
 
 
