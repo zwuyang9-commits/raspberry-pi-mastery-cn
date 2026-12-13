@@ -368,9 +368,9 @@ def parse_options() -> argparse.Namespace:
     args = parser.parse_args()
     if args.markdown and not args.report:
         parser.error("--markdown requires --report")
-    if args.report or args.compare:
-        if args.dry_run or args.output or args.timeout is not None:
-            parser.error("report and compare do not accept execution options")
+    execution_options = args.dry_run or args.output or args.timeout is not None
+    if (args.report or args.compare) and execution_options:
+        parser.error("report and compare do not accept execution options")
     if args.timeout is None:
         args.timeout = 30
     if not math.isfinite(args.timeout) or not 0 < args.timeout <= 300:
