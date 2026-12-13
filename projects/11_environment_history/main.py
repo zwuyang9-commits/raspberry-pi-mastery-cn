@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 from rpi_mastery.environment_history import HistoryOptions, analyze_history, parse_timestamp
+from rpi_mastery.environment_html import render_html
+from rpi_mastery.environment_trend import Trend
 
 REASONS = {
     "column_count": "列数不符",
@@ -63,7 +65,9 @@ def main() -> int:
     parser.add_argument("--gap-seconds", type=float, help="相邻有效样本间隔超过此秒数时记录")
     parser.add_argument("--examples", type=int, default=5, help="错误示例数，0 至 100")
     parser.add_argument("--strict", action="store_true", help="遇到首个无效样本即停止")
-    parser.add_argument("--json", action="store_true", help="向标准输出写入 JSON")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--html", action="store_true", help="向标准输出写入离线 HTML 图表")
+    output.add_argument("--json", action="store_true", help="向标准输出写入 JSON")
     parser.add_argument(
         "--check", action="store_true", help="无样本、有拒绝行或有间断时返回退出码 3"
     )
@@ -76,11 +80,14 @@ def main() -> int:
             strict=args.strict,
             example_limit=args.examples,
         )
-        report = analyze_history(args.csv, options)
+        trend = Trend() if args.html else None
+        report = analyze_history(args.csv, options, trend=trend)
     except (ValueError, OSError) as error:
         print(f"无法分析环境记录：{error}", file=sys.stderr)
         return 1
-    if args.json:
+    if trend is not None:
+        print(render_html(report, trend, format_report(report)))
+    elif args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     else:
         print(format_report(report))

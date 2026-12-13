@@ -74,3 +74,13 @@ class HistoryCliTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertIn("无法分析", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
+
+    def test_html_output_is_self_contained(self):
+        result = self.command(PROGRAM, self.csv, "--html")
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(result.stdout.startswith("<!doctype html>"))
+        self.assertEqual(result.stdout.count("<svg"), 2)
+        self.assertNotIn("<script", result.stdout)
+        self.assertNotIn("src=", result.stdout)
+        self.assertIn("未设置", result.stdout)
+        self.assertEqual(self.command(PROGRAM, self.csv, "--html", "--json").returncode, 2)
