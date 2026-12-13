@@ -1,11 +1,13 @@
 import io
 import json
+import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from scripts import run_safe_demos as demos
 from scripts.run_safe_demos import _write_summary, live_log
 
 
@@ -61,3 +63,116 @@ def join_after_release(event):
         original_join(worker)
 
     return join
+
+
+class DemoRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.path = self.root / "summary.json"
+        self.output = self.root / "retry"
+        self.summary = {
+            "schema_version": 1,
+            "mode": "simulated",
+            "planned_steps": ["energy-plan", "operations", "audit-summary"],
+            "complete": False,
+            "ok": False,
+            "steps": [
+                {"name": "energy-plan", "status": "passed", "duration_seconds": 1, "exit_code": 0},
+                {
+                    "name": "operations",
+                    "status": "timeout",
+                    "duration_seconds": 3,
+                    "exit_code": None,
+                },
+            ],
+        }
+        self.save()
+
+    def save(self):
+        self.path.write_text(json.dumps(self.summary), encoding="utf-8")
+
+    def cli(self, *args):
+        console = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["demo", *map(str, args)]),
+            redirect_stdout(console),
+            redirect_stderr(console),
+        ):
+            status = demos.main()
+        return status, console.getvalue()
+
+    def test_preview_includes_pending_and_timeout(self):
+        status, text = self.cli("--retry", self.root, "--dry-run", "--output", self.output)
+        self.assertEqual(status, 0)
+        self.assertNotIn("energy-plan", text)
+        self.assertLess(text.index("operations"), text.index("audit-summary"))
+        self.assertIn("60s", text)
+        self.assertFalse(self.output.exists())
+
+    def test_retry_rebuilds_audit_dependency(self):
+        self.summary["steps"][1].update(status="passed", exit_code=0)
+        self.save()
+        original = self.path.read_bytes()
+        completed = demos.subprocess.CompletedProcess([], 0)
+        with patch.object(demos.subprocess, "run", return_value=completed):
+            status, _ = self.cli("--retry", self.path, "--output", self.output)
+        self.assertEqual(status, 0)
+        self.assertEqual(self.path.read_bytes(), original)
+        result = demos.read_summary(self.output)
+        self.assertEqual(result["planned_steps"], ["operations", "audit-summary"])
+        self.assertTrue(result["ok"])
+
+    def test_success_and_interrupted_final_snapshot(self):
+        self.summary["planned_steps"] = ["energy-plan"]
+        self.summary["steps"] = self.summary["steps"][:1]
+        self.assertEqual(demos.retry_steps(self.summary), ["energy-plan"])
+        self.summary.update(complete=True, ok=True)
+        self.save()
+        status, text = self.cli("--retry", self.root, "--output", self.output)
+        self.assertEqual(status, 0)
+        self.assertIn("Nothing to retry", text)
+        self.assertFalse(self.output.exists())
+
+    def test_reports_and_comparison(self):
+        status, text = self.cli("--report", self.root)
+        self.assertEqual(status, 0)
+        self.assertIn("INCOMPLETE", text)
+        self.assertIn("pending=1", text)
+        _, markdown = self.cli("--report", self.path, "--markdown")
+        self.assertIn("| audit-summary | pending |", markdown)
+        self.output.mkdir()
+        self.summary["steps"][0]["duration_seconds"] = 0.5
+        self.summary["steps"][1].update(status="failed", exit_code=1)
+        self.summary["planned_steps"].pop()
+        self.summary["complete"] = True
+        demos._write_summary(self.output, self.summary)
+        status, text = self.cli("--compare", self.root, self.output)
+        self.assertEqual(status, 0)
+        for word in ("-0.500", "absent", "failed", "timeout"):
+            self.assertIn(word, text)
+        self.assertEqual(demos.retry_steps(demos.read_summary(self.output)), ["operations"])
+
+    def test_invalid_snapshots_cannot_start_demos(self):
+        for changes in (
+            {"schema_version": True},
+            {"mode": "hardware"},
+            {"planned_steps": ["audit-summary"]},
+            {"planned_steps": ["operations", "operations"]},
+            {"planned_steps": ["unknown"]},
+            {"complete": True},
+            {"ok": True},
+            {"steps": [None]},
+            {"steps": [dict(self.summary["steps"][0], duration_seconds=float("nan"))]},
+            {"steps": [dict(self.summary["steps"][0], exit_code=1)]},
+        ):
+            with self.subTest(changes=changes):
+                demos._write_summary(self.root, {**self.summary, **changes})
+                self.assertEqual(self.cli("--retry", self.root, "--output", self.output)[0], 1)
+                self.assertFalse(self.output.exists())
+
+    def test_malformed_and_oversized_input(self):
+        for raw in (b"{", b"[]" + b" " * demos.MAX_SUMMARY_BYTES, b"\xff"):
+            self.path.write_bytes(raw)
+            self.assertEqual(self.cli("--report", self.path)[0], 1)
