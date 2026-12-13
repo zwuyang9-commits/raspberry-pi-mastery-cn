@@ -50,7 +50,7 @@ class HistoryOptions:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 0 <= limit <= 100:
             raise ValueError("example_limit must be an integer from 0 to 100")
         if not isinstance(self.strict, bool):
-            raise ValueError("strict must be a boolean")
+            raise TypeError("strict must be a boolean")
 
 
 @dataclass

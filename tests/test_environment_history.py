@@ -106,6 +106,8 @@ class HistoryTests(unittest.TestCase):
 
     def test_invalid_options(self):
         start = parse_timestamp("2026-01-01T00:00:00Z")
+        with self.assertRaises(TypeError):
+            HistoryOptions(strict=1)
         for options in (
             {"gap_seconds": True},
             {"gap_seconds": 0},
@@ -114,7 +116,6 @@ class HistoryTests(unittest.TestCase):
             {"example_limit": -1},
             {"example_limit": 101},
             {"example_limit": 1.5},
-            {"strict": 1},
             {"start": datetime(2026, 1, 1)},
             {"start": start, "end": start},
         ):
