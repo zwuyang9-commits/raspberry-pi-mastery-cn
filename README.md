@@ -73,6 +73,28 @@ python scripts/run_safe_demos.py --step energy-plan --step audit-summary
 选择 `audit-summary` 会先运行 `operations` 生成本轮独立审计输入。
 摘要中的 `planned_steps` 记录实际计划，开始第一步前即写入未完成状态，避免中断被误认为成功。
 
+### 预览、重跑和对比演示
+
+在仓库根目录执行，`run-1` 和 `run-2` 需使用尚不存在的目录名。
+
+```bash
+python scripts/run_safe_demos.py --step audit-summary --dry-run
+python scripts/run_safe_demos.py --output run-1
+python scripts/run_safe_demos.py --report run-1
+python scripts/run_safe_demos.py --report run-1/summary.json --markdown
+python scripts/run_safe_demos.py --retry run-1 --dry-run
+python scripts/run_safe_demos.py --retry run-1 --output run-2
+```
+
+- `--dry-run` 只预览执行顺序、脚本和超时预算，不创建目录。
+- `--retry` 在新目录运行失败、超时和中断时尚未记录结果的步骤。必要时会重跑
+  `operations`，避免复用旧审计数据。若全部步骤已通过但缺少最终完成标志，则重跑完整计划。
+- 若原记录已全部成功，重跑直接返回 0，不创建 `run-2`。若生成了第二份记录，可用
+  `python scripts/run_safe_demos.py --compare run-1 run-2` 对比。耗时差为后一次减前一次，
+  仅在两次均通过时计算。`pending` 表示尚无结果，`absent` 表示该轮未计划此步骤。
+- 报告、对比和重跑接受目录或摘要文件（模拟模式、版本 1、最大 1 MiB）。
+  报告和对比成功输出时返回 0，演示是否通过以摘要为准。重跑结果仅代表新一轮所选步骤。
+
 ### 安装与单项目运行
 
 ```bash
