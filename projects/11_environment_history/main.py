@@ -20,10 +20,11 @@ REASONS = {
 
 def format_report(report: dict) -> str:
     rejected = sum(report["rejected"].values())
-    lines = [
+    overview = (
         f"共 {report['rows']} 行，采纳 {report['accepted']} 行，"
-        f"窗口外 {report['outside_window']} 行，拒绝 {rejected} 行。",
-    ]
+        f"窗口外 {report['outside_window']} 行，拒绝 {rejected} 行。"
+    )
+    lines = [overview]
     if report["accepted"]:
         lines.append(f"UTC 时间范围：{report['first_utc']} 至 {report['last_utc']}")
     else:
